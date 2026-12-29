@@ -101,7 +101,7 @@ npx -y @ai-spinachlab/geek-mcp --diagnose
 
 ## 客户端配置
 
-### Claude Desktop（推荐）
+### Claude Desktop
 
 编辑 Claude Desktop 配置文件，保存后**完全退出并重启 Claude Desktop**：
 
