@@ -95,13 +95,17 @@ npx -y @ai-spinachlab/geek-mcp
 npx -y @ai-spinachlab/geek-mcp --diagnose
 ```
 
-输出包含操作系统/芯片、Python 与 torch 版本、MPS/MKLDNN 可用性，以及最小 LSTM 用例在
-`mps`、`cpu`、关闭 MKLDNN、batch=2 与安全路径下的通过/失败结果。也可在 Agent 中调用
-`geek_diagnose` 工具获取同样的结构化结果（结果按进程缓存，传 `fresh=true` 可重新检测）。
+输出包含操作系统/芯片、Python 与 torch/NumPy 版本、NumPy 互操作（`environment.numpy.interopOk`）、
+MPS/MKLDNN 可用性，以及最小 LSTM 用例在 `mps`、`cpu`、关闭 MKLDNN、batch=2 与安全路径下的通过/失败结果。
+也可在 Agent 中调用 `geek_diagnose` 工具获取同样的结构化结果（结果按进程缓存，传 `fresh=true` 可重新检测）。
+
+> Intel Mac 旧版本（0.3.4 及以下）核心包内置 PyTorch 2.2.2 与 NumPy 2.x 不兼容，训练可能报
+> `RuntimeError: Numpy is not available`。升级到 Geek 0.3.5+ 即可修复；诊断结果会通过 `hint` 字段提示，
+> 无需反复重试训练或调整参数。
 
 ## 客户端配置
 
-### Claude Desktop（推荐）
+### Claude Desktop
 
 编辑 Claude Desktop 配置文件，保存后**完全退出并重启 Claude Desktop**：
 
@@ -223,15 +227,15 @@ claude mcp add ai-spinach-geek \
 
 | 工具 | 说明 |
 | --- | --- |
-| `geek_status` | 连接、Key、License、数据源、模型与任务状态，并返回 `onboarding` 下一步提示 |
+| `geek_status` | 连接、Key、License、数据源、模型与任务状态（`activeJobs` / `recentJobs`，含心跳与队列位置），并返回 `onboarding` 下一步提示 |
 | `geek_guide` | 新手引导（免鉴权）：工作流、可复制说法、数据源、预设与 FAQ |
-| `geek_diagnose` | 环境与推理自检（OS/芯片、torch、MPS/MKLDNN、最小 LSTM 用例） |
+| `geek_diagnose` | 环境与推理自检（OS/芯片、torch、NumPy 互操作、MPS/MKLDNN、最小 LSTM 用例） |
 | `geek_data` | 统一数据工具：`sources` / `search` / `fetch` / `fixtures` / `list_datasets` / `import_dataset` / `delete_dataset` |
 | `geek_train` | 异步启动训练，立即返回 `jobId`；支持 `preset=fast|standard|deep` |
-| `geek_job` | 查询进度/结果/日志，或取消任务；成功时返回 `nextStep` |
+| `geek_job` | 查询进度/结果/日志，或取消任务；成功时返回 `nextStep`；`wait_seconds` 上限 30 秒 |
 | `geek_predict` | 用模型预测（自动适配彩票 / 连续序列 / 足球 / 篮球）；支持策略/池参数、`async_job` 与 `include_visualization` |
 | `geek_backtest` | 回测（自动适配彩票 / 连续序列 / 足球 / 篮球）；支持策略/池参数、期号区间、`async_job` 与 `include_visualization` |
-| `geek_report` | 生成离线 HTML 可视化报告（`kind=backtest|predict`），返回 `reportPath` / `reportUrl` |
+| `geek_report` | 生成离线 HTML 可视化报告（`kind=backtest|predict`），返回 `reportPath` / `reportUrl`；`open_report=true` 为非阻塞尝试 |
 | `geek_models` | 列出 / 查看 / 删除本地模型 |
 
 ### 数据源
@@ -258,17 +262,17 @@ claude mcp add ai-spinach-geek \
 
 ### 性能与异步任务
 
-`geek_backtest` / `geek_predict` 默认同步返回结果；长区间或大模型可传 `async_job=true`，立即返回 `jobId`，再用 `geek_job(job_id=...)` 轮询结果。号码池 inclusion 采样次数可通过 `pool_samples` 调整（默认 400，范围 50~5000，越大越稳定但更慢；可用 `geek_predict` / `geek_backtest` 传参）。`geek_backtest` 可传 `compact=true` 省略逐期明细和最后一个 `output`，并用 `max_periods_returned` 控制明细数量，适合 Agent 节省上下文。
+`geek_backtest` / `geek_predict` 默认同步返回结果；长区间或大模型应传 `async_job=true`，立即返回 `jobId`，再用 `geek_job(job_id=...)` 轮询结果。所有 `wait_seconds` 均有 30 秒上限，避免单次 MCP 调用长时间阻塞。号码池 inclusion 采样次数可通过 `pool_samples` 调整（默认 400，范围 50~5000，越大越稳定但更慢；可用 `geek_predict` / `geek_backtest` 传参）。`geek_backtest` 可传 `compact=true` 省略逐期明细和最后一个 `output`，并用 `max_periods_returned` 控制明细数量，适合 Agent 节省上下文。
 
 ### 训练与异步任务
 
-`geek_train` 会立即返回 `jobId`，后台 worker 在独立进程中执行训练，并把进度写入 `~/.geek/jobs/<jobId>.json`。Agent 应使用 `geek_job(job_id=...)` 轮询，而不是让单次工具调用等待训练结束。
+`geek_train` 会立即返回 `jobId`，后台 worker 在独立进程中执行训练，并把进度写入 `~/.geek/jobs/<jobId>.json`。Agent 应使用 `geek_job(job_id=...)` 轮询，而不是让单次工具调用等待训练结束。默认最多同时运行 1 个训练任务（可用 `GEEK_MAX_TRAIN_JOBS` 调整），其余任务处于 `queued` 并返回 `queuePosition`，前一个完成后自动启动；worker 定期写心跳，进程退出或心跳超时会在轮询时自动标记失败并附日志尾部。
 
 - `preset`：`fast` / `standard` / `deep`（控制默认轮次、隐藏层大小、数据量等）
 - 彩票训练自动进入离散序列模型；股票 / 加密货币 / 自定义时间序列进入连续序列模型
 - 连续序列支持 `mode=regression|direction`、`horizon>=1`、`target=<channel>`、`window_size`
 - 高级参数通过可选 `options` 传入（如 `hidden_size`、`layers`、`dropout`、`red_head`、`red_arch`）
-- `geek_train(..., wait_seconds=...)` 可在短时间内等待，适合快速测试
+- `geek_train(..., wait_seconds=...)` 可在最多 30 秒内等待，适合快速测试；长训练请直接返回 `jobId` 后轮询
 
 示例：
 
@@ -306,7 +310,7 @@ curl -H "Authorization: Bearer gk_live_xxx" \
 ```json
 {
   "connected": true,
-  "version": "0.3.4",
+  "version": "0.3.5",
   "plan": "geek",
   "keyValid": true,
   "subscriptionActive": true,
