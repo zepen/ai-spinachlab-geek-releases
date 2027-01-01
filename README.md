@@ -310,7 +310,7 @@ curl -H "Authorization: Bearer gk_live_xxx" \
 ```json
 {
   "connected": true,
-  "version": "0.3.5",
+  "version": "0.3.6",
   "plan": "geek",
   "keyValid": true,
   "subscriptionActive": true,
